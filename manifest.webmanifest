@@ -9,9 +9,15 @@
   "theme_color": "#31594a",
   "icons": [
     {
-      "src": "./icon.svg",
+      "src": "./frame-heart.svg",
       "sizes": "any",
       "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./frame-heart-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
       "purpose": "any"
     }
   ]
