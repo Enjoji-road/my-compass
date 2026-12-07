@@ -50,3 +50,18 @@
 .mc-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .mc-options>div{min-width:0}
 @media(max-width:350px){.mc-grid,.mc-options{grid-template-columns:1fr}}
+
+.nav-inner{grid-template-columns:repeat(4,minmax(0,1fr))}
+#mcSettings{min-width:58px}
+#mcEnergyStatus:empty{display:none}
+#mcPanel :is(input,textarea,select,summary),#mcHome input{scroll-margin-block:80px 110px}
+#mcPanel form :is(input,textarea,select){font-size:16px}
+#mcPanel p,#mcHome .card p{white-space:pre-wrap;overflow-wrap:anywhere}
+#mcPanel summary{min-height:44px;align-content:center;cursor:pointer;overflow-wrap:anywhere}
+.mc-entry{border-top:1px solid var(--line)}
+.mc-entry .row{flex-wrap:wrap}
+.mc-checks{margin:12px 0;padding:8px;border:1px solid var(--line);border-radius:8px;min-inline-size:0}
+.mc-checks label{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;overflow-wrap:anywhere}
+.mc-chart-row{display:grid;grid-template-columns:auto minmax(44px,1fr) auto;align-items:center;gap:8px;margin-bottom:6px}
+.mc-chart-row meter{width:100%;accent-color:var(--green)}
+@media(max-width:350px){#mcHome .mc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

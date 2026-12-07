@@ -35,6 +35,7 @@ const tools=[
 ['weekly','週間振り返り','7日間の記録を選ぶ','purple','extra','レポート'],
 ['settings','表示・ホーム設定','文字・配色・お気に入り','khaki','extra','ダークモード 音声 オフライン']
 ];
+tools.push(...compassRenewal.tools);
 for(const g of G)tools.push([g[0],g[1],g[2],g[0][0]==='w'?'blue':g[0][0]==='p'?'purple':'green','guide',[g[3],g[4]].join(' ')]);const map=Object.assign(Object.create(null),Object.fromEntries(tools.map(t=>[t[0],t])));
 const recordTypes=['recovery','joy','stimulus','boundary','manual','translate','decision','time'];
 const txt=(v,n=4000)=>typeof v==='string'&&v.length<=n;
@@ -53,17 +54,91 @@ function write(status){const ok=save();if(status)status.textContent=ok?'この�
 function setTheme(){const dark=state.extra.theme==='dark'||state.extra.theme==='auto'&&window.matchMedia?.('(prefers-color-scheme: dark)').matches;document.documentElement.dataset.mcTheme=dark?'dark':'light';document.documentElement.dataset.mcSize=state.extra.size;document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#18221d':'#f7f8f5')}
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',setTheme);
 function remember(id){if(!map[id]||id==='settings'||id==='quiet')return;state.extra.recent=[id,...state.extra.recent.filter(t=>t!==id)].slice(0,6);write()}
-function go(id){const t=map[id];if(!t)return;remember(id);if(t[4]==='guide'){openGuide(id)}else if(t[4]==='page'){show(id)}else if(t[4]==='sup'){show('support');openSupport(id)}else{show('extras');openExtra(id)}}
+const navIds={life2:'navLife',wins2:'navRecords',strengths:'navRecords',reflect2:'navRecords',observe:'navRecords',weekly:'navRecords',settings:'navTools'};
+let routing=false;
+function routeTo(id){
+  if(routing||location.hash==='#'+id)return;
+  history.pushState(null,'','#'+id);
+}
+window.mcRoutePage=p=>{if(p!=='extras')routeTo(p)};
+function go(id,{rememberTool=true}={}){
+  const t=map[id];
+  if(!t)return;
+  routeTo(id);
+  const nested=routing;
+  routing=true;
+  try{
+    if(rememberTool)remember(id);
+    if(id==='buy2'){show('money');moneyTab('check')}
+    else if(t[4]==='guide')openGuide(id);
+    else if(t[4]==='page')show(id);
+    else if(t[4]==='sup'){show('support');openSupport(id)}
+    else {show('extras');openExtra(id)}
+  } finally {routing=nested}
+}
+function restoreRoute(){
+  routing=true;
+  try{
+    const id=location.hash.slice(1);
+    if(map[id])go(id,{rememberTool:false});
+    else show('home');
+  } finally {routing=false}
+}
+window.addEventListener('popstate',restoreRoute);
+function todayEnergy(){
+  return state.support.energy.find(e=>e.date===day()&&e.levels[0]!==null)?.levels[0];
+}
+function todayEffort(){
+  const val=todayEnergy();
+  return val===undefined?'':val<=2?'少ない':val===3?'ふつう':'余裕あり';
+}
+function syncEnergy(){
+  const n=todayEnergy(), selected=n===undefined?'':n<=2?'low':n===3?'mid':'high';
+  energy=selected||'mid';step=0;pressed($('energy'),'energy',selected);suggestion();
+}
+for(const b of $('energy').querySelectorAll('button')){
+  b.onclick=()=>{
+    const previous=state.support.energy[0];
+    const record=supItem({source:'home',levels:[{low:2,mid:3,high:4}[b.dataset.energy],null,null,null,null],sleep:null,note:''});
+    const candidate={...state,support:{...state.support,energy:[record,...(previous?.date===day()&&previous.source==='home'?state.support.energy.slice(1):state.support.energy)]}};
+    $('mcEnergyStatus').textContent=commit(candidate)?'今日の余力を保存しました。':'余力を保存できませんでした。';
+    syncEnergy();
+  };
+}
+function commit(candidate){
+  try{persistState(candidate)}
+  catch(e){return false}
+  state=candidate;storageOK=true;$('storageWarning').hidden=true;renderRecords();return true;
+}
 function tile(id){const t=map[id],b=button('',()=>go(id),'mc-tile');b.dataset.tone=t[3];b.append(el('b',t[1]),el('small',t[2]));return b}
 function group(parent,title,ids){if(!ids.length)return;parent.append(el('h2',title));const grid=el('div',undefined,'mc-grid');ids.forEach(id=>grid.append(tile(id)));parent.append(grid)}
-function renderHome(){home.replaceChildren();const search=el('input');search.type='search';search.placeholder='何に困っている？ 機能を検索';search.setAttribute('aria-label','全機能検索');const results=el('div',undefined,'mc-grid');search.oninput=()=>{const q=search.value.trim().toLowerCase();results.replaceChildren();if(q){const found=tools.filter(t=>[t[1],t[2],t[5]].join(' ').toLowerCase().includes(q));found.forEach(t=>results.append(tile(t[0])));if(!found.length)results.append(para('一致する機能がありません。'))}};const searchBox=el('div',undefined,'mc-search');searchBox.append(search,results);home.append(searchBox);home.append(button('今日はしんどい — 省エネモード',()=>go('quiet'),'primary full spaced'));group(home,'生活のコンパス',['work','journal','life','money','energy','recovery']);group(home,'お気に入り',state.extra.pins);group(home,'最近使った機能',state.extra.recent.filter(x=>!state.extra.pins.includes(x)).slice(0,4));home.append(row(button('すべての機能',()=>go('settings')),button('生活サポート',()=>go('support')),button('表示・ホーム設定',()=>go('settings'))))}
+function renderHome(){
+  home.replaceChildren();
+  syncEnergy();
+  group(home,'自分を知る・育てる',['wins2','language2','wants2','atelier']);
+  group(home,'生活を整える',['energy','money','work','journal','recovery','buy2','observe','life','support','quiet']);
+  renewal.home(home);
+  group(home,'お気に入り',state.extra.pins);
+  group(home,'最近使った機能',state.extra.recent.filter(x=>!state.extra.pins.includes(x)).slice(0,4));
+  const search=el('input');search.type='search';search.placeholder='機能を検索';search.setAttribute('aria-label','全機能検索');
+  const matches=el('div',undefined,'mc-grid');
+  search.oninput=()=>{
+    matches.replaceChildren();
+    const q=search.value.trim().toLowerCase();
+    if(!q)return;
+    tools.filter(t=>[t[1],t[2],t[5]].join(' ').toLowerCase().includes(q)).forEach(t=>matches.append(tile(t[0])));
+    if(!matches.children.length)matches.append(para('一致する機能がありません。'));
+  };
+  const searchBox=el('div',undefined,'mc-search');searchBox.append(search,matches);home.append(searchBox);
+  home.append(button('すべてのツール',()=>go('settings')));
+}
 function clearShare(){$('mcShare').hidden=true;$('mcShareText').value='';$('mcCopyStatus').textContent=''}
-function share(title,lines,ask){$('mcShareText').value=[title,...lines.filter(Boolean),'道流さん、'+(ask||'一緒に整理してほしい。質問は一つずつお願いします。')].join('\n\n');$('mcShare').hidden=false;$('mcShareText').scrollIntoView({block:'center'})}
+function share(title,lines,ask,{clinician=false}={}){$('mcShareText').value=[title,...lines.filter(Boolean),clinician?'相談したいこと：':'道流さん、'+(ask||'一緒に整理してほしい。質問は一つずつお願いします。')].join('\n\n');$('mcShare').hidden=false;$('mcShareApp').hidden=clinician;$('mcShareText').scrollIntoView({block:'center'})}
 $('mcCopy').onclick=async()=>{const t=$('mcShareText');if(!t.value.trim())return;try{await navigator.clipboard.writeText(t.value);$('mcCopyStatus').textContent='コピーしました。'}catch(e){t.focus();t.select();$('mcCopyStatus').textContent='選択した文章を手動でコピーしてください。'}};
 function card(parent=panel){const c=el('div',undefined,'card');parent.append(c);return c}
 function field(parent,label,type='text',value='',opts=[]){const l=el('label',label);let x;if(type==='select'){x=el('select');for(const v of opts){const o=el('option',v);o.value=v;x.append(o)}}else{x=el(type==='textarea'?'textarea':'input');if(type!=='textarea')x.type=type;x.maxLength=type==='textarea'?4000:160;if(type==='number'){x.min=0;x.max=999999999;x.step=1;x.inputMode='numeric'}}x.value=value??'';l.append(x);parent.append(l);return x}
-function header(id){panel.replaceChildren();panel.append(row(button('‹ ホーム',()=>show('home'),'ghost small'),button('全機能',()=>openExtra('settings'),'small')),el('h1',map[id][1]),para(map[id][2]));}
-function openExtra(id){if(!map[id]||map[id][4]!=='extra')return;current=id;editId=null;clearShare();document.documentElement.classList.toggle('mc-quiet',id==='quiet');header(id);if(id==='settings')settings();else if(id==='quiet')quiet();else if(id==='switch'||id==='checklist')lists(id);else if(id==='decision')decision();else if(id==='time')time();else if(id==='recovery')recovery();else if(id==='timer')timer();else if(id==='weekly')weekly();else generic(id);window.scrollTo(0,0)}
+function header(id){panel.replaceChildren();panel.append(row(button('‹ ホーム',()=>show('home'),'ghost small'),button('全機能',()=>go('settings'),'small')),el('h1',map[id][1]),para(map[id][2]));}
+function openExtra(id){if(!map[id]||map[id][4]!=='extra')return;current=id;editId=null;clearShare();document.documentElement.classList.toggle('mc-quiet',id==='quiet');header(id);$(navIds[id]||'navTools').setAttribute('aria-current','page');if(compassRenewal.tools.some(t=>t[0]===id))renewal.render(id);else if(id==='settings')settings();else if(id==='quiet')quiet();else if(id==='switch'||id==='checklist')lists(id);else if(id==='decision')decision();else if(id==='time')time();else if(id==='recovery')recovery();else if(id==='timer')timer();else if(id==='weekly')weekly();else generic(id);window.scrollTo(0,0)}
 window.mcNavigate=p=>{if(p!=='extras'){document.documentElement.classList.remove('mc-quiet');clearShare();current=''}if(p==='home')renderHome()};
 const schemas={
 joy:[['嬉しかったこと','textarea'],['またしたいこと・理由（任意）','textarea']],
@@ -87,9 +162,18 @@ function recovery(){const c=card(),name=field(c,'回復できること'),cost=fi
 [maxCost,maxTime,level].forEach(x=>x.oninput=render);function render(){list.replaceChildren();const n=['少ない','ふつう','多い'];const all=state.extra.records.filter(e=>e.kind==='recovery');const filtered=all.filter(e=>(maxCost.value===''||Number(e.values[1])<=Number(maxCost.value))&&(maxTime.value===''||Number(e.values[2])<=Number(maxTime.value))&&(level.value==='指定なし'||n.indexOf(e.values[3])<=n.indexOf(level.value)));hint.textContent='条件に合うもの '+filtered.length+'件 / '+all.length+'件';if(!filtered.length)list.append(para('条件に合う記録がありません。無料で休むことも選べます。'));filtered.forEach(e=>{const v=e.values,d=el('div',undefined,'mc-line');d.append(el('b',v[0]),para(yen(Number(v[1]))+' ／ '+v[2]+'分 ／ 余力：'+v[3]),el('p',v[4]),row(button('編集',()=>{editId=e.id;[name,cost,minutes,effort,note].forEach((x,i)=>x.value=v[i]);c.scrollIntoView({block:'start'})}),button('削除',()=>removeRecord(e,render))));list.append(d)})}render()}
 function quiet(){panel.replaceChildren();panel.append(button('通常のホームに戻る',()=>show('home'),'ghost'),el('h1','今日は省エネモード'),para('今必要なことだけ。全部できなくても構いません。'));const c=card();for(const t of ['水分をとる','何か食べる','処方された薬を指示どおりに服用する（該当する場合）','身体を休める']){const l=el('label',undefined,'inline-check');const cb=el('input');cb.type='checkbox';l.append(cb,el('span',t));c.append(l)}c.append(para('チェックはこの画面だけ。達成率や連続記録はありません。'));for(const [t,q] of [['身体がしんどい','身体がしんどい。今できることを一緒に考えたい。'],['心がしんどい','気持ちがしんどい。まず話を聞いてほしい。'],['何もする気が起きない','負担の少ない過ごし方を一緒に考えたい。'],['考え事が止まらない','考え事を一つずつ整理したい。']])c.append(button(t,()=>share('MY COMPASS｜省エネモード',[q],'無理のない方法を一緒に考えてほしい。質問は一つずつお願いします。'),'full spaced'));c.append(button('回復リストを開く',()=>go('recovery'),'full spaced'));const help=card();help.append(el('h2','ひとりで抱えなくていいとき'),para('今すぐ自分の安全が保てない、急な強い症状がある場合は、身近な人や医療機関に連絡し、緊急時は119へ。このアプリは見守りや緊急通報を自動で行いません。'))}
 function timer(){const c=card(),mins=field(c,'集中する時間（分）','number','25'),out=el('div','','mc-big'),msg=para(''),status=el('p','','status');c.append(out,msg,row(button('開始・再設定',()=>{const n=Number(mins.value);if(!Number.isInteger(n)||n<1||n>120){status.textContent='1〜120分で設定してください。';return}if(state.extra.timer?.status==='running'&&!confirm('現在のタイマーを置き換えますか？'))return;state.extra.timer={end:Date.now()+n*60000,duration:n*60,status:'running',remaining:n*60};write(status);tick()}),button('一時停止・再開',()=>{const t=state.extra.timer;if(!t||t.status==='done')return;if(t.status==='running'){t.remaining=Math.max(0,Math.ceil((t.end-Date.now())/1000));t.status=t.remaining?'paused':'done'}else{t.end=Date.now()+t.remaining*1000;t.status='running'}write(status);tick()}),button('終了',()=>{state.extra.timer=null;write(status);tick()})),status,para('画面を閉じると音や通知は保証されません。時刻を保存するため、戻ったときに残り時間を再計算します。強制終了はしません。'));function tick(){const t=state.extra.timer;if(!t){out.textContent='--:--';msg.textContent='時間を決めて始めましょう。';return}let n=t.status==='running'?Math.max(0,Math.ceil((t.end-Date.now())/1000)):t.remaining;if(t.status==='running'&&!n){t.status='done';t.remaining=0;write()}out.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');msg.textContent=t.status==='done'?'区切りの時間です。水分や休憩をとるか、続けるか選べます。':t.status==='paused'?'一時停止中':'集中時間';}if(timerHandle!==null)clearInterval(timerHandle);timerHandle=setInterval(()=>{if(current!=='timer'||page!=='extras'){clearInterval(timerHandle);timerHandle=null;return}tick()},500);tick()}
-function weekly(){const c=card();c.append(para('最近7日間の記録から、共有したいものだけを選びます。お金・診察メモは含めません。'));const d=new Date();d.setDate(d.getDate()-6);const cutoff=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const entries=[...state.journal.map(e=>({id:'j:'+e.id,date:e.date,title:'ジャーナル',body:[e.moods.join('・'),e.text].join('\n')})),...state.support.energy.map(e=>({id:'e:'+e.id,date:e.date,title:'余力',body:energyLines(e).join('\n')})),...state.support.wishes.map(e=>({id:'w:'+e.id,date:e.date,title:'自分の希望',body:wishLines(e).join('\n')})),...state.support.thoughts.map(e=>({id:'t:'+e.id,date:e.date,title:'考え事',body:e.type+'：'+e.text})),...state.support.hobbies.map(e=>({id:'h:'+e.id,date:e.date,title:'趣味・勉強',body:[e.kind,e.name,e.last,e.next].join('\n')})),...state.extra.records.filter(e=>['joy','stimulus','boundary','recovery'].includes(e.kind)).map(e=>({id:'x:'+e.id,date:e.date,title:map[e.kind][1],body:e.values.join('\n')}))].filter(e=>e.date>=cutoff&&e.date<=day()).sort((a,b)=>b.date.localeCompare(a.date));const picks=new Set(),list=el('div',undefined,'mc-list'),status=el('p','','status');c.append(list);entries.forEach(e=>{const l=el('label'),b=el('input');b.type='checkbox';b.onchange=()=>{b.checked?picks.add(e.id):picks.delete(e.id);clearShare()};l.append(b,el('span',e.date+' '+e.title+'：'+e.body.slice(0,100)));list.append(l)});if(!entries.length)list.append(para('まだこの期間の記録はありません。'));c.append(button('選んだ記録で振り返る',()=>{const a=entries.filter(e=>picks.has(e.id));if(!a.length){status.textContent='共有したい記録を選んでください。';return}share('MY COMPASS｜週間振り返り',['対象：'+cutoff+'〜'+day(),'選択：'+a.length+'件',...a.map(e=>e.date+' '+e.title+'\n'+e.body)],'嬉しかったこと、負担になったこと、役立った工夫、次の一週間を一緒に振り返りたい。決めつけず質問は一つずつお願いします。')},'primary full spaced'),status,button('期間を広げる・取扱説明書も使う',()=>go('review'),'spaced'))}
+function weekly(){const c=card();c.append(button('週間・月間の記録を見る',()=>go('reflect2'),'full'));c.append(para('最近7日間の記録から、共有したいものだけを選びます。お金・診察メモは含めません。'));const d=new Date();d.setDate(d.getDate()-6);const cutoff=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const entries=[...state.journal.map(e=>({id:'j:'+e.id,date:e.date,title:'ジャーナル',body:[e.moods.join('・'),e.text].join('\n')})),...state.support.energy.map(e=>({id:'e:'+e.id,date:e.date,title:'余力',body:energyLines(e).join('\n')})),...state.support.wishes.map(e=>({id:'w:'+e.id,date:e.date,title:'自分の希望',body:wishLines(e).join('\n')})),...state.support.thoughts.map(e=>({id:'t:'+e.id,date:e.date,title:'考え事',body:e.type+'：'+e.text})),...state.support.hobbies.map(e=>({id:'h:'+e.id,date:e.date,title:'趣味・勉強',body:[e.kind,e.name,e.last,e.next].join('\n')})),...state.extra.records.filter(e=>['joy','stimulus','boundary','recovery'].includes(e.kind)).map(e=>({id:'x:'+e.id,date:e.date,title:map[e.kind][1],body:e.values.join('\n')}))].filter(e=>e.date>=cutoff&&e.date<=day()).sort((a,b)=>b.date.localeCompare(a.date));const picks=new Set(),list=el('div',undefined,'mc-list'),status=el('p','','status');c.append(list);entries.forEach(e=>{const l=el('label'),b=el('input');b.type='checkbox';b.onchange=()=>{b.checked?picks.add(e.id):picks.delete(e.id);clearShare()};l.append(b,el('span',e.date+' '+e.title+'：'+e.body.slice(0,100)));list.append(l)});if(!entries.length)list.append(para('まだこの期間の記録はありません。'));c.append(button('選んだ記録で振り返る',()=>{const a=entries.filter(e=>picks.has(e.id));if(!a.length){status.textContent='共有したい記録を選んでください。';return}share('MY COMPASS｜週間振り返り',['対象：'+cutoff+'〜'+day(),'選択：'+a.length+'件',...a.map(e=>e.date+' '+e.title+'\n'+e.body)],'嬉しかったこと、負担になったこと、役立った工夫、次の一週間を一緒に振り返りたい。決めつけず質問は一つずつお願いします。')},'primary full spaced'),status,button('期間を広げる・取扱説明書も使う',()=>go('review'),'spaced'))}
 function settings(){const c=card(),theme=field(c,'配色','select',state.extra.theme,['light','dark','auto']),size=field(c,'文字サイズ','select',state.extra.size,['small','normal','large']),status=el('p','','status');theme.onchange=()=>{state.extra.theme=theme.value;setTheme();write(status)};size.onchange=()=>{state.extra.size=size.value;setTheme();write(status)};c.append(status,para('light＝明るい、dark＝夜間、auto＝端末設定に合わせる。音声入力はiPhoneのキーボードのマイクを利用できます。'));const h=card();h.append(el('h2','全機能・ホームのお気に入り'),para('☆を選ぶとホームに表示します。最大8個。'));const search=field(h,'機能を検索','search'),list=el('div');h.append(list);function draw(){list.replaceChildren();const q=search.value.trim().toLowerCase();tools.filter(t=>[t[1],t[2],t[5]].join(' ').toLowerCase().includes(q)).forEach(t=>{const d=el('div',undefined,'mc-line');const pin=button(state.extra.pins.includes(t[0])?'★':'☆',()=>{if(state.extra.pins.includes(t[0]))state.extra.pins=state.extra.pins.filter(id=>id!==t[0]);else if(state.extra.pins.length<8)state.extra.pins.push(t[0]);else{status.textContent='お気に入りは8個までです。';return}write(status);draw()});pin.setAttribute('aria-label',t[1]+'のお気に入り');d.append(row(button(t[1],()=>go(t[0]),'ghost'),pin),para(t[2]));list.append(d)})}search.oninput=draw;draw();const o=card();o.append(el('h2','オフライン・保存'),para('初回のオンライン読み込み後、端末がキャッシュを保持している間は記録を使えます。ChatGPTへの相談は接続が必要です。ブラウザデータを削除すると記録が失われることがあります。'),button('バックアップ・復元を開く',()=>show('records'),'full spaced'))}
-window.mcReset=()=>{if(!validExtra(state.extra))state.extra=defaults();if(timerHandle!==null){clearInterval(timerHandle);timerHandle=null}clearShare();setTheme();renderHome();if(page==='extras')openExtra('settings')};
-setTheme();renderHome();
-if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{});
+window.mcReset=()=>{if(!validExtra(state.extra))state.extra=defaults();if(timerHandle!==null){clearInterval(timerHandle);timerHandle=null}clearShare();setTheme();renderHome();if(page==='extras')go('settings',{rememberTool:false})};
+const renewal=compassRenewal.install({el,button,row,para,card,field,panel,day,go,share,
+  getState:()=>state,commit:next=>commit({...state,renewal:next}),uid:moneyUid,todayEffort,energyLines});
+$('mcSettings').onclick=()=>go('settings');
+$('navLife').onclick=()=>go('life2');
+$('navTools').onclick=()=>go('settings');
+group($('mcRecordLinks'),'記録を見返す',['wins2','strengths','reflect2','observe','journal','weekly','review']);
+renewal.recordSearch($('mcRecordLinks'));
+const reviewLink=button('週間・月間の記録を見る',()=>go('reflect2'),'full');
+$('supReviewDays').parentNode.before(reviewLink);
+setTheme();restoreRoute();
+if('serviceWorker'  in navigator&&window.isSecureContext)navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{});
 })();
