@@ -1,8 +1,32 @@
+'use strict';
 
-const CACHE='my-compass-shell-v10';
-const BASE=new URL('./',self.location.href);
-const paths=['./','./index.html','./compass-plus.css?v=10','./compass-plus.js?v=10','./manifest.webmanifest?v=3','./apple-touch-icon.png','./icon-192.png','./icon-512.png'];
-const urls=paths.map(p=>new URL(p,BASE).href);
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(urls))));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('my-compass-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||u.origin!==BASE.origin||!u.pathname.startsWith(BASE.pathname))return;if(r.mode==='navigate'){e.respondWith(fetch(r).catch(()=>caches.match(new URL('./index.html',BASE).href).then(v=>v||Response.error())));return}if(urls.includes(u.href))e.respondWith(fetch(r).catch(()=>caches.match(r).then(v=>v||Response.error())))});
+const BASE = new URL('./', self.location.href);
+const CACHE = 'my-compass-shell-20-' + BASE.pathname;
+const shell = new URL('index.html', BASE).href;
+const assets = [
+  './compass-plus.css?v=20', './compass-plus.js?v=20',
+  './compass-renewal.js?v=20', './compass-questions.js?v=20',
+  './manifest.webmanifest?v=3', './apple-touch-icon.png', './icon-192.png', './icon-512.png'
+].map(path => new URL(path, BASE).href);
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache =>
+    cache.addAll([shell, ...assets].map(url => new Request(url, {cache:'reload'})))
+  ));
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(key => key !== CACHE && (key.endsWith('-'+BASE.pathname) && key.startsWith('my-compass-shell-') ||
+      BASE.pathname === '/my-compass/' && key === 'my-compass-shell-v10')).map(key => caches.delete(key))
+  )).then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== BASE.origin || !url.pathname.startsWith(BASE.pathname)) return;
+  const entry = request.mode === 'navigate' && (url.pathname === BASE.pathname || url.pathname === new URL(shell).pathname)
+    ? shell : assets.includes(url.href) ? url.href : null;
+  if (entry) event.respondWith(caches.open(CACHE).then(cache => cache.match(entry)).then(response => response || fetch(request)));
+});
